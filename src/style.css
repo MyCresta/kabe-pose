@@ -156,6 +156,52 @@ body,
   border-color: var(--cyan);
 }
 
+.icon-btn.hw-on {
+  border-color: var(--green);
+  background: rgba(0, 245, 160, 0.2);
+}
+
+.icon-btn.hw-off {
+  opacity: 0.55;
+}
+
+.secondary-btn.hw-on {
+  border-color: var(--green);
+  background: rgba(0, 245, 160, 0.2);
+  color: var(--green);
+}
+
+.hands-up-bar {
+  position: relative;
+  margin-top: 10px;
+  height: 32px;
+  border-radius: 10px;
+  border: 1px solid rgba(0, 245, 160, 0.45);
+  background: rgba(0, 245, 160, 0.08);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 800;
+  color: #e2e8f0;
+}
+
+.hands-up-bar span {
+  position: relative;
+  z-index: 2;
+}
+
+.hands-up-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 0%;
+  background: linear-gradient(90deg, rgba(0, 229, 255, 0.55), rgba(0, 245, 160, 0.75));
+  transition: width 0.06s linear;
+}
+
 /* Center Wall Pose Banner */
 .wall-banner {
   background: var(--panel-bg);

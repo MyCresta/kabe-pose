@@ -53,6 +53,7 @@
 
         <div class="hud-right">
           <div id="hud-lives" class="lives-pill" aria-label="Lives">❤️❤️❤️</div>
+          <button id="btn-cam-hud" class="icon-btn" title="Toggle Webcam Tracking On/Off">📷</button>
           <button id="btn-ghost-toggle" class="icon-btn" title="Toggle See-Through / Solid Avatar">👻</button>
           <button id="btn-recalibrate-hud" class="icon-btn" title="Recalibrate Camera Pose">🎯</button>
           <button id="btn-mute" class="icon-btn" title="Toggle Sound">🔊</button>
@@ -145,6 +146,10 @@
               <span class="btn-sub">スタート</span>
             </button>
           </div>
+          <div id="hands-up-setup" class="hands-up-bar hidden">
+            <div id="hands-up-setup-fill" class="hands-up-fill"></div>
+            <span id="hands-up-setup-text">🙌 Hands-free: Raise BOTH hands overhead to start!</span>
+          </div>
 
           <div class="best-score-line">
             Best Score: <strong id="setup-best-score">0</strong>
@@ -177,6 +182,10 @@
           </div>
           <div class="gameover-actions">
             <button id="btn-play-again" class="primary-btn">PLAY AGAIN • もう一回</button>
+            <div id="hands-up-go" class="hands-up-bar hidden">
+              <div id="hands-up-go-fill" class="hands-up-fill"></div>
+              <span id="hands-up-go-text">🙌 Raise BOTH hands overhead for instant rematch!</span>
+            </div>
             <button id="btn-back-setup" class="secondary-btn">Change Setup</button>
           </div>
         </div>

@@ -82,8 +82,19 @@ class WallGameApp {
   private readonly goBest = document.getElementById('go-best')!;
 
   private readonly btnEnableCamera = document.getElementById('btn-enable-camera') as HTMLButtonElement;
+  private readonly btnCamHud = document.getElementById('btn-cam-hud') as HTMLButtonElement;
   private readonly btnStartGame = document.getElementById('btn-start-game') as HTMLButtonElement;
   private readonly btnMute = document.getElementById('btn-mute') as HTMLButtonElement;
+
+  private readonly handsUpSetup = document.getElementById('hands-up-setup')!;
+  private readonly handsUpSetupFill = document.getElementById('hands-up-setup-fill')!;
+  private readonly handsUpSetupText = document.getElementById('hands-up-setup-text')!;
+  private readonly handsUpGo = document.getElementById('hands-up-go')!;
+  private readonly handsUpGoFill = document.getElementById('hands-up-go-fill')!;
+  private readonly handsUpGoText = document.getElementById('hands-up-go-text')!;
+
+  private handsUpHoldSec = 0;
+  private handsUpCooldown = 0;
 
   // Game State
   private phase: GamePhase = 'menu';
@@ -147,8 +158,12 @@ class WallGameApp {
       });
     });
 
-    this.btnEnableCamera.addEventListener('click', async () => {
-      await this.activateWebcam();
+    this.btnEnableCamera.addEventListener('click', () => {
+      void this.toggleWebcam();
+    });
+
+    this.btnCamHud.addEventListener('click', () => {
+      void this.toggleWebcam();
     });
 
     this.btnStartGame.addEventListener('click', async () => {
@@ -227,6 +242,7 @@ class WallGameApp {
       this.tracker.setDemoPose(createNeutralPose());
     }
     this.syncSetupVisibility();
+    this.syncCameraButtons();
   }
 
   private setTrackingMode(mode: TrackingMode): void {
@@ -293,6 +309,30 @@ class WallGameApp {
     });
   }
 
+  private syncCameraButtons(): void {
+    const camOn = this.tracker.getState().cameraActive;
+    this.btnEnableCamera.textContent = camOn ? '🟢 Camera ON (Turn Off)' : '📷 Enable Webcam & Test Pose';
+    this.btnEnableCamera.classList.toggle('hw-on', camOn);
+    this.btnCamHud.classList.toggle('hw-on', camOn);
+    this.btnCamHud.classList.toggle('hw-off', !camOn);
+    this.btnCamHud.title = camOn ? 'Camera ON — Click to Turn Off' : 'Camera OFF — Click to Turn On';
+    this.pipPlaceholder.classList.toggle('hidden', camOn);
+
+    const showHandsUp = camOn && this.tracker.getSource() === 'webcam';
+    this.handsUpSetup.classList.toggle('hidden', !showHandsUp);
+    this.handsUpGo.classList.toggle('hidden', !showHandsUp);
+  }
+
+  private async toggleWebcam(): Promise<void> {
+    if (this.tracker.getState().cameraActive) {
+      this.tracker.stopWebcam();
+      this.syncCameraButtons();
+      this.setupTrackerMsg.textContent = 'Camera turned off. Re-enable anytime or switch to Demo / Keys.';
+      return;
+    }
+    await this.activateWebcam();
+  }
+
   private async activateWebcam(): Promise<boolean> {
     this.btnEnableCamera.disabled = true;
     this.btnEnableCamera.textContent = 'Starting Camera...';
@@ -300,15 +340,12 @@ class WallGameApp {
 
     const ok = await this.tracker.startWebcam(this.videoEl);
     this.btnEnableCamera.disabled = false;
+    this.syncCameraButtons();
 
     if (ok) {
-      this.btnEnableCamera.textContent = 'Camera Active ✓';
-      this.pipPlaceholder.classList.add('hidden');
-      this.setupTrackerMsg.textContent = 'Live! Move your arms — your silver avatar mirrors you!';
+      this.setupTrackerMsg.textContent = 'Live! Step back & raise BOTH hands overhead to start hands-free!';
       return true;
     } else {
-      this.btnEnableCamera.textContent = 'Retry Webcam';
-      this.pipPlaceholder.classList.remove('hidden');
       const err = this.tracker.getState().error || 'Could not access webcam.';
       this.setupTrackerMsg.textContent = `${err} (Or switch to Demo / Keys mode!)`;
       return false;
@@ -525,6 +562,47 @@ class WallGameApp {
         this.pipStatus.textContent = trackerState.statusText;
         this.pipDot.classList.toggle('live', trackerState.personDetected);
         this.pipDot.classList.toggle('warn', trackerState.cameraActive && !trackerState.personDetected);
+      }
+
+      // Hands-free body gesture: raise BOTH hands overhead on Menu or Game Over to start/restart!
+      this.handsUpCooldown = Math.max(0, this.handsUpCooldown - dt);
+      if (
+        (this.phase === 'menu' || this.phase === 'gameover') &&
+        trackerState.source === 'webcam' &&
+        trackerState.cameraActive &&
+        trackerState.personDetected &&
+        this.handsUpCooldown <= 0
+      ) {
+        const p = trackerState.pose;
+        const bothHandsHigh = p.leftWrist.y > p.head.y - 0.04 && p.rightWrist.y > p.head.y - 0.04;
+        if (bothHandsHigh) {
+          this.handsUpHoldSec = Math.min(1.25, this.handsUpHoldSec + dt);
+        } else {
+          this.handsUpHoldSec = Math.max(0, this.handsUpHoldSec - dt * 2.2);
+        }
+        const pct = Math.round((this.handsUpHoldSec / 1.25) * 100);
+        this.handsUpSetupFill.style.width = `${pct}%`;
+        this.handsUpGoFill.style.width = `${pct}%`;
+        this.handsUpSetupText.textContent =
+          pct > 5
+            ? `🙌 HOLD HANDS UP TO START... ${pct}%`
+            : '🙌 Hands-free: Raise BOTH hands overhead to start!';
+        this.handsUpGoText.textContent =
+          pct > 5
+            ? `🙌 HOLD HANDS UP FOR REMATCH... ${pct}%`
+            : '🙌 Raise BOTH hands overhead for instant rematch!';
+
+        if (this.handsUpHoldSec >= 1.25) {
+          this.handsUpHoldSec = 0;
+          this.handsUpCooldown = 2.0;
+          this.handsUpSetupFill.style.width = '0%';
+          this.handsUpGoFill.style.width = '0%';
+          void this.startMatch();
+        }
+      } else {
+        this.handsUpHoldSec = 0;
+        this.handsUpSetupFill.style.width = '0%';
+        this.handsUpGoFill.style.width = '0%';
       }
 
       let currentFit: FitEvaluation | null = null;
