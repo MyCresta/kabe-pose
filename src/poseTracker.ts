@@ -47,6 +47,7 @@ interface CalibrationData {
 }
 
 export class PoseTracker {
+  private vision: Awaited<ReturnType<typeof FilesetResolver.forVisionTasks>> | null = null;
   private landmarker: PoseLandmarker | null = null;
   private videoEl: HTMLVideoElement | null = null;
   private stream: MediaStream | null = null;
@@ -151,20 +152,14 @@ export class PoseTracker {
       : 'Loading MediaPipe Pose AI model...';
 
     try {
-      if (this.landmarker) {
-        try {
-          this.landmarker.close();
-        } catch {
-          // ignore close errors
-        }
-        this.landmarker = null;
-      }
-
       const base = import.meta.env.BASE_URL;
-      const vision = await FilesetResolver.forVisionTasks(`${base}wasm`);
+      // Reuse the WASM fileset — calling forVisionTasks() a second time mid-session can corrupt MediaPipe's Emscripten runtime!
+      if (!this.vision) {
+        this.vision = await FilesetResolver.forVisionTasks(`${base}wasm`);
+      }
+      const vision = this.vision;
       const createWithDelegate = async (delegate: 'GPU' | 'CPU') => {
-        this.activeDelegate = delegate;
-        return PoseLandmarker.createFromOptions(vision, {
+        const instance = await PoseLandmarker.createFromOptions(vision, {
           baseOptions: {
             modelAssetPath: `${base}models/pose_landmarker_lite.task`,
             delegate,
@@ -175,27 +170,46 @@ export class PoseTracker {
           minPosePresenceConfidence: 0.30,
           minTrackingConfidence: 0.30,
         });
+        this.activeDelegate = delegate;
+        return instance;
       };
 
       const isFirefox = /firefox/i.test(navigator.userAgent);
+      let nextLandmarker: PoseLandmarker;
       if (forceCpu || isFirefox) {
-        this.landmarker = await createWithDelegate('CPU');
+        nextLandmarker = await createWithDelegate('CPU');
       } else {
         try {
-          this.landmarker = await createWithDelegate('GPU');
+          nextLandmarker = await createWithDelegate('GPU');
         } catch {
-          this.landmarker = await createWithDelegate('CPU');
+          nextLandmarker = await createWithDelegate('CPU');
         }
       }
+
+      // Only swap & close old landmarker AFTER the new one is cleanly built!
+      const prev = this.landmarker;
+      this.landmarker = nextLandmarker;
+      if (prev) {
+        try {
+          prev.close();
+        } catch {
+          // ignore close errors
+        }
+      }
+
       this.consecutiveDetectErrors = 0;
       this.slowGpuFrames = 0;
       this.state.ready = true;
       this.state.error = null;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      this.state.error = `Failed to load Pose AI: ${msg}`;
-      this.state.statusText = this.state.error;
-      throw err;
+      // Keep any existing working landmarker alive if a fallback reload failed
+      if (!this.landmarker) {
+        this.state.error = `Failed to load Pose AI: ${msg}`;
+        this.state.statusText = this.state.error;
+        throw err;
+      }
+      console.warn('PoseTracker fallback reload failed, keeping active tracker:', err);
     } finally {
       this.initializingModel = false;
     }
@@ -334,13 +348,16 @@ export class PoseTracker {
         this.consecutiveDetectErrors = 0;
 
         if (this.activeDelegate === 'GPU') {
-          if (inferMs > 48) {
+          // Only fall back to CPU on severe, sustained GPU stalls (>140ms for 25 straight frames)
+          // so normal 3D wall-spawn or shadow spikes never trigger a mid-match reload!
+          if (inferMs > 140) {
             this.slowGpuFrames += 1;
-            if (this.slowGpuFrames >= 10) {
+            if (this.slowGpuFrames >= 25) {
+              this.slowGpuFrames = 0;
               void this.ensureModelLoaded(true);
             }
           } else {
-            this.slowGpuFrames = Math.max(0, this.slowGpuFrames - 1);
+            this.slowGpuFrames = 0;
           }
         }
 
@@ -462,12 +479,12 @@ export class PoseTracker {
     const hipsVisible = lHip.vis > 0.45 && rHip.vis > 0.45 && pelvisRaw.y < 0.95;
     const tooCloseToLens = shoulderWidth > 0.62 || neckRaw.y < 0.04;
 
-    // Auto-calibrate & continuously adapt when the player walks back from keyboard to play spot!
+    // Auto-calibrate & gently adapt ONLY when standing upright with both feet level (never while holding a pose!)
     if (this.mode === 'full-body') {
       if (anklesVisible && hipsVisible && !tooCloseToLens && torsoLen > 0.055 && torsoLen < 0.48) {
         const lowestAnkleY = Math.max(lAn.y, rAn.y);
         const span = Math.max(0.18, lowestAnkleY - neckRaw.y);
-        const targetScale = clamp(span / 1.42, 0.13, 0.85);
+        const targetScale = clamp(span / 1.42, 0.16, 0.85);
         const targetFloor = clamp(lowestAnkleY, 0.58, 0.98);
 
         if (!this.calibration.initialized) {
@@ -477,25 +494,27 @@ export class PoseTracker {
           this.calibration.initialized = true;
           this.state.calibrated = true;
         } else {
-          // Smoothly adapt scale & floor when standing relatively upright (not mid-squat)
+          // Gently adapt ONLY when standing neutrally upright (both feet planted, not mid-pose!)
           const uprightRatio = span / Math.max(0.08, torsoLen);
-          if (uprightRatio > 2.25 && uprightRatio < 3.4) {
-            const adapt = 1 - Math.exp(-1.4 * dt);
+          const feetLevel = Math.abs(lAn.y - rAn.y) < 0.045;
+          const armsDown = lWr.y > neckRaw.y && rWr.y > neckRaw.y;
+          if (uprightRatio > 2.35 && uprightRatio < 3.25 && feetLevel && armsDown) {
+            const adapt = 1 - Math.exp(-0.35 * dt);
             this.calibration.normPerMeter += (targetScale - this.calibration.normPerMeter) * adapt;
             this.calibration.floorY += (targetFloor - this.calibration.floorY) * adapt;
           }
         }
-      } else if (!this.calibration.initialized && hipsVisible && !tooCloseToLens && torsoLen > 0.1) {
+      } else if (!this.calibration.initialized && hipsVisible && !tooCloseToLens && torsoLen > 0.06) {
         // Temporary fallback estimate while stepping back until ankles enter frame
-        this.calibration.normPerMeter = clamp(torsoLen / 0.52, 0.22, 0.78);
+        this.calibration.normPerMeter = clamp(torsoLen / 0.52, 0.16, 0.78);
         this.calibration.floorY = clamp(pelvisRaw.y + torsoLen * 1.72, 0.72, 0.98);
         this.calibration.centerAx = 0;
         this.state.calibrated = false;
       }
     } else {
       // Upper-body desk mode
-      if (!tooCloseToLens && shoulderWidth > 0.09 && shoulderWidth < 0.65) {
-        const targetScale = clamp(shoulderWidth / 0.48, 0.22, 1.05);
+      if (!tooCloseToLens && shoulderWidth > 0.06 && shoulderWidth < 0.65) {
+        const targetScale = clamp(shoulderWidth / 0.48, 0.16, 1.05);
         if (!this.calibration.initialized) {
           this.calibration.normPerMeter = targetScale;
           this.calibration.neutralNeckY = clamp(neckRaw.y, 0.22, 0.72);
@@ -503,13 +522,13 @@ export class PoseTracker {
           this.calibration.initialized = true;
           this.state.calibrated = true;
         } else {
-          const adapt = 1 - Math.exp(-0.9 * dt);
+          const adapt = 1 - Math.exp(-0.25 * dt);
           this.calibration.normPerMeter += (targetScale - this.calibration.normPerMeter) * adapt;
         }
       }
     }
 
-    const scale = Math.max(0.18, this.calibration.normPerMeter);
+    const scale = Math.max(0.16, this.calibration.normPerMeter);
     const rawPose = createNeutralPose();
 
     const mapFullBody = (p: { ax: number; y: number }) => ({

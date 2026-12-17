@@ -371,6 +371,20 @@ export class StudioScene {
   private readonly particles: Particle[] = [];
   private readonly activeWallContainer = new THREE.Group();
 
+  // Shared particle geometries & materials so clearing/failing walls NEVER leaks WebGL resources!
+  private readonly confettiGeo = new THREE.PlaneGeometry(0.14, 0.08);
+  private readonly confettiMats = [0xff2e93, 0x00e5ff, 0xffbe0b, 0x00f5a0, 0xb347ff].map(
+    (c) => new THREE.MeshBasicMaterial({ color: c, side: THREE.DoubleSide })
+  );
+  private readonly debrisGeo = new THREE.BoxGeometry(0.15, 0.15, 0.15);
+  private readonly debrisMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.7 });
+  private readonly splashGeo = new THREE.SphereGeometry(0.11, 8, 8);
+  private readonly splashMat = new THREE.MeshBasicMaterial({
+    color: 0x90e0ef,
+    transparent: true,
+    opacity: 0.9,
+  });
+
   private currentWall: BuiltWall | null = null;
   private time = 0;
   private shakeIntensity = 0;
@@ -719,14 +733,9 @@ export class StudioScene {
   }
 
   private spawnConfetti(count: number): void {
-    const colors = [0xff2e93, 0x00e5ff, 0xffbe0b, 0x00f5a0, 0xb347ff];
-    const geo = new THREE.PlaneGeometry(0.14, 0.08);
     for (let i = 0; i < count; i++) {
-      const mat = new THREE.MeshBasicMaterial({
-        color: colors[i % colors.length],
-        side: THREE.DoubleSide,
-      });
-      const mesh = new THREE.Mesh(geo, mat);
+      const mat = this.confettiMats[i % this.confettiMats.length];
+      const mesh = new THREE.Mesh(this.confettiGeo, mat);
       mesh.position.set(
         (Math.random() - 0.5) * 3.0,
         1.4 + Math.random() * 1.4,
@@ -753,10 +762,8 @@ export class StudioScene {
   }
 
   private spawnFoamDebris(count: number): void {
-    const geo = new THREE.BoxGeometry(0.15, 0.15, 0.15);
-    const mat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.7 });
     for (let i = 0; i < count; i++) {
-      const mesh = new THREE.Mesh(geo, mat);
+      const mesh = new THREE.Mesh(this.debrisGeo, this.debrisMat);
       mesh.position.set(
         (Math.random() - 0.5) * 1.8,
         0.7 + Math.random() * 1.4,
@@ -783,10 +790,8 @@ export class StudioScene {
   }
 
   private spawnWaterSplash(x: number, z: number): void {
-    const geo = new THREE.SphereGeometry(0.11, 8, 8);
-    const mat = new THREE.MeshBasicMaterial({ color: 0x90e0ef, transparent: true, opacity: 0.9 });
     for (let i = 0; i < 42; i++) {
-      const mesh = new THREE.Mesh(geo, mat);
+      const mesh = new THREE.Mesh(this.splashGeo, this.splashMat);
       mesh.position.set(x + (Math.random() - 0.5) * 0.9, -0.35, z + (Math.random() - 0.5) * 0.8);
       const ang = Math.random() * Math.PI * 2;
       const spd = 1.2 + Math.random() * 3.2;
