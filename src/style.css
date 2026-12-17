@@ -814,3 +814,40 @@ body,
     bottom: auto;
   }
 }
+
+.quick-cam-row {
+  justify-content: center;
+  margin-bottom: 14px;
+}
+
+.options-drawer {
+  margin-top: 12px;
+  border-radius: 14px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: rgba(15, 23, 42, 0.45);
+  text-align: left;
+  overflow: hidden;
+}
+
+.options-summary {
+  padding: 9px 14px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #cbd5e1;
+  cursor: pointer;
+  list-style: none;
+  text-align: center;
+}
+
+.options-summary::-webkit-details-marker {
+  display: none;
+}
+
+.options-drawer[open] .options-summary {
+  border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+.options-drawer .setup-grid {
+  padding: 12px;
+  margin-bottom: 0;
+}

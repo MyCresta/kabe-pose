@@ -106,38 +106,9 @@
             Match your body to the approaching foam wall cutout before it knocks you into the splash pool!
           </p>
 
-          <div class="setup-grid">
-            <div class="setup-section">
-              <label class="section-label">1. INPUT TRACKER</label>
-              <div class="segmented" id="input-toggle">
-                <button data-source="webcam" class="seg-btn active">📷 Webcam Body</button>
-                <button data-source="demo" class="seg-btn">🎮 Demo / Keys</button>
-              </div>
-              <div id="camera-cta-row" class="camera-cta-row">
-                <button id="btn-enable-camera" class="secondary-btn">Enable Webcam &amp; Test Pose</button>
-                <span id="setup-tracker-msg" class="tracker-msg">Click to activate live body tracking</span>
-              </div>
-            </div>
-
-            <div class="setup-section">
-              <label class="section-label">2. BODY FRAMING</label>
-              <div class="segmented" id="mode-toggle">
-                <button data-mode="full-body" class="seg-btn active">🧍 Full Body</button>
-                <button data-mode="upper-body" class="seg-btn">💺 Upper Body (Desk)</button>
-              </div>
-              <div id="mode-desc" class="mode-desc">
-                Stand 2–3m from webcam so head to feet are visible. Includes squats, sumo &amp; crane poses!
-              </div>
-            </div>
-
-            <div class="setup-section">
-              <label class="section-label">3. DIFFICULTY</label>
-              <div class="segmented" id="diff-toggle">
-                <button data-diff="easy" class="seg-btn">Easy</button>
-                <button data-diff="normal" class="seg-btn active">Normal</button>
-                <button data-diff="hard" class="seg-btn">Hard</button>
-              </div>
-            </div>
+          <div id="camera-cta-row" class="camera-cta-row quick-cam-row">
+            <button id="btn-enable-camera" class="secondary-btn">📷 Enable Webcam</button>
+            <span id="setup-tracker-msg" class="tracker-msg">Click to activate live body tracking</span>
           </div>
 
           <div class="setup-actions">
@@ -150,6 +121,39 @@
             <div id="hands-up-setup-fill" class="hands-up-fill"></div>
             <span id="hands-up-setup-text">🙌 Hands-free: Raise BOTH hands overhead to start!</span>
           </div>
+
+          <details class="options-drawer">
+            <summary class="options-summary">⚙️ Options (Framing, Difficulty, Demo Keys)</summary>
+            <div class="setup-grid">
+              <div class="setup-section">
+                <label class="section-label">INPUT TRACKER</label>
+                <div class="segmented" id="input-toggle">
+                  <button data-source="webcam" class="seg-btn active">📷 Webcam Body</button>
+                  <button data-source="demo" class="seg-btn">🎮 Demo / Keys</button>
+                </div>
+              </div>
+
+              <div class="setup-section">
+                <label class="section-label">BODY FRAMING</label>
+                <div class="segmented" id="mode-toggle">
+                  <button data-mode="full-body" class="seg-btn active">🧍 Full Body</button>
+                  <button data-mode="upper-body" class="seg-btn">💺 Upper Body (Desk)</button>
+                </div>
+                <div id="mode-desc" class="mode-desc">
+                  Stand 2–3m from webcam so head to feet are visible. Includes squats, sumo &amp; crane poses!
+                </div>
+              </div>
+
+              <div class="setup-section">
+                <label class="section-label">DIFFICULTY</label>
+                <div class="segmented" id="diff-toggle">
+                  <button data-diff="easy" class="seg-btn">Easy</button>
+                  <button data-diff="normal" class="seg-btn active">Normal</button>
+                  <button data-diff="hard" class="seg-btn">Hard</button>
+                </div>
+              </div>
+            </div>
+          </details>
 
           <div class="best-score-line">
             Best Score: <strong id="setup-best-score">0</strong>
