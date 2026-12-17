@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>KABE POSE! カベ・ポーズ — Webcam Human Wall Game</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <!-- 3D Three.js Studio Stage -->
+      <div id="stage-container"></div>
+
+      <!-- Top Broadcast HUD -->
+      <header id="hud-top" class="hidden">
+        <div class="hud-left">
+          <div class="stat-pill score-pill">
+            <span class="label">SCORE</span>
+            <span id="hud-score" class="value">0</span>
+          </div>
+          <div id="hud-combo" class="stat-pill combo-pill hidden">
+            <span class="value">x2 COMBO</span>
+          </div>
+          <div class="stat-pill wave-pill">
+            <span class="label">WALL</span>
+            <span id="hud-wave" class="value">#1</span>
+          </div>
+        </div>
+
+        <div class="hud-center">
+          <div class="wall-banner">
+            <div class="wall-banner-titles">
+              <span id="hud-pose-jp" class="pose-jp">ティーポーズ</span>
+              <span id="hud-pose-en" class="pose-en">T-POSE</span>
+            </div>
+            <div id="hud-pose-hint" class="pose-hint">Stretch both arms straight out horizontally!</div>
+            <div class="fit-meter-wrap">
+              <div class="fit-meter-track">
+                <div id="hud-fit-bar" class="fit-meter-bar"></div>
+              </div>
+              <span id="hud-fit-pct" class="fit-pct">0%</span>
+            </div>
+            <div id="hud-part-chips" class="part-chips">
+              <span data-part="head" class="part-chip">HEAD</span>
+              <span data-part="torso" class="part-chip">TORSO</span>
+              <span data-part="leftArm" class="part-chip">L-ARM</span>
+              <span data-part="rightArm" class="part-chip">R-ARM</span>
+              <span data-part="leftLeg" class="part-chip">L-LEG</span>
+              <span data-part="rightLeg" class="part-chip">R-LEG</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="hud-right">
+          <div id="hud-lives" class="lives-pill" aria-label="Lives">❤️❤️❤️</div>
+          <button id="btn-ghost-toggle" class="icon-btn" title="Toggle See-Through / Solid Avatar">👻</button>
+          <button id="btn-recalibrate-hud" class="icon-btn" title="Recalibrate Camera Pose">🎯</button>
+          <button id="btn-mute" class="icon-btn" title="Toggle Sound">🔊</button>
+          <button id="btn-menu" class="icon-btn" title="Return to Setup">⚙️</button>
+        </div>
+      </header>
+
+      <!-- Center Big TV Show Stamp (3-2-1, CLEAR!, OUT!) -->
+      <div id="center-stamp" class="center-stamp hidden">
+        <div id="stamp-jp" class="stamp-jp">クリア！</div>
+        <div id="stamp-main" class="stamp-main">CLEAR!</div>
+        <div id="stamp-sub" class="stamp-sub">+180 PTS</div>
+      </div>
+
+      <!-- Webcam Mirror + Skeleton PiP (visible in both setup & gameplay when webcam is active) -->
+      <div id="pip-panel" class="pip-panel">
+        <div class="pip-header">
+          <span id="pip-dot" class="status-dot"></span>
+          <span id="pip-title">WEBCAM TRACKER</span>
+          <button id="btn-recalibrate-pip" class="pip-mini-btn" title="Recalibrate standing height">Calibrate</button>
+        </div>
+        <div class="pip-video-wrap">
+          <video id="webcam-video" autoplay playsinline muted></video>
+          <canvas id="skeleton-canvas" width="320" height="240"></canvas>
+          <div id="pip-placeholder" class="pip-placeholder">
+            <span>📷 Camera Off</span>
+          </div>
+        </div>
+        <div id="pip-status" class="pip-status">Ready to enable camera</div>
+      </div>
+
+      <!-- Demo Puppeteer Controls (shown only when Demo Mode is active) -->
+      <div id="demo-panel" class="demo-panel hidden">
+        <div class="demo-header">
+          <span>🎮 DEMO PUPPETEER</span>
+          <span class="demo-keys">Keys: 1-9 Poses • M Match Wall • Arrows Shift</span>
+        </div>
+        <div id="demo-pose-buttons" class="demo-buttons"></div>
+      </div>
+
+      <!-- Title / Setup Overlay -->
+      <div id="setup-overlay" class="modal-overlay">
+        <div class="setup-card">
+          <div class="show-badge">LIVE FROM TOKYO STUDIO • 脳カベ</div>
+          <h1 class="game-title">
+            <span class="title-jp">カベ・ポーズ！</span>
+            <span class="title-en">KABE POSE</span>
+          </h1>
+          <p class="game-subtitle">
+            Match your body to the approaching foam wall cutout before it knocks you into the splash pool!
+          </p>
+
+          <div class="setup-grid">
+            <div class="setup-section">
+              <label class="section-label">1. INPUT TRACKER</label>
+              <div class="segmented" id="input-toggle">
+                <button data-source="webcam" class="seg-btn active">📷 Webcam Body</button>
+                <button data-source="demo" class="seg-btn">🎮 Demo / Keys</button>
+              </div>
+              <div id="camera-cta-row" class="camera-cta-row">
+                <button id="btn-enable-camera" class="secondary-btn">Enable Webcam &amp; Test Pose</button>
+                <span id="setup-tracker-msg" class="tracker-msg">Click to activate live body tracking</span>
+              </div>
+            </div>
+
+            <div class="setup-section">
+              <label class="section-label">2. BODY FRAMING</label>
+              <div class="segmented" id="mode-toggle">
+                <button data-mode="full-body" class="seg-btn active">🧍 Full Body</button>
+                <button data-mode="upper-body" class="seg-btn">💺 Upper Body (Desk)</button>
+              </div>
+              <div id="mode-desc" class="mode-desc">
+                Stand 2–3m from webcam so head to feet are visible. Includes squats, sumo &amp; crane poses!
+              </div>
+            </div>
+
+            <div class="setup-section">
+              <label class="section-label">3. DIFFICULTY</label>
+              <div class="segmented" id="diff-toggle">
+                <button data-diff="easy" class="seg-btn">Easy</button>
+                <button data-diff="normal" class="seg-btn active">Normal</button>
+                <button data-diff="hard" class="seg-btn">Hard</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="setup-actions">
+            <button id="btn-start-game" class="primary-btn">
+              <span>START SHOW!</span>
+              <span class="btn-sub">スタート</span>
+            </button>
+          </div>
+
+          <div class="best-score-line">
+            Best Score: <strong id="setup-best-score">0</strong>
+          </div>
+        </div>
+      </div>
+
+      <!-- Game Over Overlay -->
+      <div id="gameover-overlay" class="modal-overlay hidden">
+        <div class="setup-card gameover-card">
+          <div class="show-badge danger">SPLASHED OUT! • 終了</div>
+          <h2 class="gameover-title">GAME OVER</h2>
+          <div class="summary-stats">
+            <div class="summary-box">
+              <span class="sum-label">FINAL SCORE</span>
+              <span id="go-score" class="sum-val">0</span>
+            </div>
+            <div class="summary-box">
+              <span class="sum-label">WALLS CLEARED</span>
+              <span id="go-cleared" class="sum-val">0</span>
+            </div>
+            <div class="summary-box">
+              <span class="sum-label">BEST COMBO</span>
+              <span id="go-combo" class="sum-val">x0</span>
+            </div>
+            <div class="summary-box">
+              <span class="sum-label">HIGH SCORE</span>
+              <span id="go-best" class="sum-val gold">0</span>
+            </div>
+          </div>
+          <div class="gameover-actions">
+            <button id="btn-play-again" class="primary-btn">PLAY AGAIN • もう一回</button>
+            <button id="btn-back-setup" class="secondary-btn">Change Setup</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
