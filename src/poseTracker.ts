@@ -171,9 +171,9 @@ export class PoseTracker {
           },
           runningMode: 'VIDEO',
           numPoses: 1,
-          minPoseDetectionConfidence: 0.45,
-          minPosePresenceConfidence: 0.45,
-          minTrackingConfidence: 0.45,
+          minPoseDetectionConfidence: 0.30,
+          minPosePresenceConfidence: 0.30,
+          minTrackingConfidence: 0.30,
         });
       };
 
@@ -464,10 +464,10 @@ export class PoseTracker {
 
     // Auto-calibrate & continuously adapt when the player walks back from keyboard to play spot!
     if (this.mode === 'full-body') {
-      if (anklesVisible && hipsVisible && !tooCloseToLens && torsoLen > 0.1 && torsoLen < 0.48) {
+      if (anklesVisible && hipsVisible && !tooCloseToLens && torsoLen > 0.055 && torsoLen < 0.48) {
         const lowestAnkleY = Math.max(lAn.y, rAn.y);
-        const span = Math.max(0.28, lowestAnkleY - neckRaw.y);
-        const targetScale = clamp(span / 1.42, 0.2, 0.85);
+        const span = Math.max(0.18, lowestAnkleY - neckRaw.y);
+        const targetScale = clamp(span / 1.42, 0.13, 0.85);
         const targetFloor = clamp(lowestAnkleY, 0.58, 0.98);
 
         if (!this.calibration.initialized) {
