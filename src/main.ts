@@ -570,11 +570,14 @@ class WallGameApp {
         (this.phase === 'menu' || this.phase === 'gameover') &&
         trackerState.source === 'webcam' &&
         trackerState.cameraActive &&
-        trackerState.personDetected &&
         this.handsUpCooldown <= 0
       ) {
         const p = trackerState.pose;
-        const bothHandsHigh = p.leftWrist.y > p.head.y - 0.04 && p.rightWrist.y > p.head.y - 0.04;
+        const points = trackerState.rawMirroredLandmarks;
+        const bothHandsHigh = points && [15, 16].every((i) => {
+          const wrist = points[i];
+          return wrist.visibility >= 0.4 && wrist.x >= 0 && wrist.x <= 1 && wrist.y >= 0 && wrist.y <= 1;
+        }) && p.leftWrist.y > p.head.y - 0.04 && p.rightWrist.y > p.head.y - 0.04;
         if (bothHandsHigh) {
           this.handsUpHoldSec = Math.min(1.25, this.handsUpHoldSec + dt);
         } else {

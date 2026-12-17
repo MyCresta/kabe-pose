@@ -14,6 +14,7 @@ import {
   clonePose,
   createNeutralPose,
 } from './types';
+import { PlayerLock, visible } from './playerLock';
 
 // MediaPipe Pose landmark indices
 const LM = {
@@ -49,10 +50,12 @@ interface CalibrationData {
 export class PoseTracker {
   private vision: Awaited<ReturnType<typeof FilesetResolver.forVisionTasks>> | null = null;
   private landmarker: PoseLandmarker | null = null;
+  private readonly player = new PlayerLock();
   private videoEl: HTMLVideoElement | null = null;
   private stream: MediaStream | null = null;
   private lastVideoTime = -1;
   private lastInferMs = 0;
+  private lastPlayerMs = -Infinity;
   private hasNewVideoFrame = false;
   private vfcHandle: number | null = null;
   private slowGpuFrames = 0;
@@ -165,10 +168,10 @@ export class PoseTracker {
             delegate,
           },
           runningMode: 'VIDEO',
-          numPoses: 1,
-          minPoseDetectionConfidence: 0.30,
-          minPosePresenceConfidence: 0.30,
-          minTrackingConfidence: 0.30,
+          numPoses: 2,
+          minPoseDetectionConfidence: 0.32,
+          minPosePresenceConfidence: 0.45,
+          minTrackingConfidence: 0.45,
         });
         this.activeDelegate = delegate;
         return instance;
@@ -231,7 +234,7 @@ export class PoseTracker {
         video: {
           width: { ideal: 640 },
           height: { ideal: 360 },
-          frameRate: { ideal: 60 },
+          frameRate: { ideal: 30 },
           facingMode: 'user',
         },
         audio: false,
@@ -243,6 +246,9 @@ export class PoseTracker {
       videoEl.muted = true;
       await videoEl.play();
 
+      // Keep the preview and normalized overlay in the same camera coordinates.
+      videoEl.parentElement!.style.aspectRatio = `${videoEl.videoWidth} / ${videoEl.videoHeight}`;
+
       this.startVideoFramePump(videoEl);
       this.state.cameraActive = true;
       await this.ensureModelLoaded();
@@ -250,8 +256,8 @@ export class PoseTracker {
       this.state.statusText = 'Camera live — step into view!';
       return true;
     } catch (err) {
+      this.stopWebcam();
       const msg = err instanceof Error ? err.message : String(err);
-      this.state.cameraActive = false;
       this.state.error = msg;
       this.state.statusText = `Camera unavailable: ${msg}`;
       return false;
@@ -260,7 +266,11 @@ export class PoseTracker {
 
   private startVideoFramePump(videoEl: HTMLVideoElement): void {
     this.stopVideoFramePump();
-    this.hasNewVideoFrame = true;
+    this.player.reset();
+    this.lastPlayerMs = -Infinity;
+    this.lastVideoTime = -1;
+    this.lastInferMs = 0;
+    this.hasNewVideoFrame = false;
     const vAny = videoEl as HTMLVideoElement & {
       requestVideoFrameCallback?: (cb: () => void) => number;
     };
@@ -315,6 +325,7 @@ export class PoseTracker {
       return this.state;
     }
 
+    if (this.state.personDetected && nowMs - this.lastPlayerMs > 200) this.clearDetection();
     if (
       !this.landmarker ||
       !this.videoEl ||
@@ -330,12 +341,14 @@ export class PoseTracker {
     const videoTime = this.videoEl.currentTime;
     const usesVfc = this.vfcHandle !== null;
     const shouldInfer = usesVfc
-      ? this.hasNewVideoFrame || nowMs - this.lastInferMs >= 45
-      : videoTime !== this.lastVideoTime || nowMs - this.lastInferMs >= 33;
+      ? this.hasNewVideoFrame
+      : videoTime !== this.lastVideoTime;
 
     if (shouldInfer) {
       this.hasNewVideoFrame = false;
       this.lastVideoTime = videoTime;
+      // Filters and velocities run on camera time, independent of display refresh.
+      const frameDt = Math.min(0.15, (nowMs - this.lastInferMs) / 1000);
       this.lastInferMs = nowMs;
       // MediaPipe requires strictly increasing integer timestamps in VIDEO mode
       const ts = Math.max(this.lastDetectTimestampMs + 1, Math.floor(nowMs));
@@ -361,14 +374,12 @@ export class PoseTracker {
           }
         }
 
-        if (result.landmarks && result.landmarks.length > 0) {
-          const lms = result.landmarks[0];
-          this.processLandmarks(lms, dt);
+        const lms = this.player.select(result.landmarks, nowMs);
+        if (lms) {
+          this.processLandmarks(lms, frameDt);
+          this.lastPlayerMs = nowMs;
         } else {
-          this.state.personDetected = false;
-          this.state.visibilityScore = Math.max(0, this.state.visibilityScore - dt * 2);
-          this.state.rawMirroredLandmarks = null;
-          this.state.statusText = 'No player detected — step in front of camera';
+          this.clearDetection();
         }
       } catch (err) {
         this.consecutiveDetectErrors += 1;
@@ -382,6 +393,13 @@ export class PoseTracker {
 
     this.state.pose = clonePose(this.smoothedPose);
     return this.state;
+  }
+
+  private clearDetection(): void {
+    this.state.personDetected = false;
+    this.state.rawMirroredLandmarks = null;
+    this.state.visibilityScore = 0;
+    this.state.statusText = 'Center yourself with both shoulders in view';
   }
 
   private updateDemoPose(dt: number): void {
@@ -430,8 +448,6 @@ export class PoseTracker {
     };
 
     const nose = pt(LM.NOSE);
-    const lEar = pt(LM.LEFT_EAR);
-    const rEar = pt(LM.RIGHT_EAR);
     const lSh = pt(LM.LEFT_SHOULDER);
     const rSh = pt(LM.RIGHT_SHOULDER);
     const lEl = pt(LM.LEFT_ELBOW);
@@ -458,25 +474,20 @@ export class PoseTracker {
       (nose.vis + lSh.vis + rSh.vis + lEl.vis + rEl.vis + lWr.vis + rWr.vis) / 7;
     const lowerVis = (lHip.vis + rHip.vis + lKn.vis + rKn.vis + lAn.vis + rAn.vis) / 6;
 
-    this.state.personDetected = upperVis > 0.35;
+    this.state.personDetected = true;
     this.state.visibilityScore =
       this.mode === 'full-body' ? upperVis * 0.5 + lowerVis * 0.5 : upperVis;
-
-    if (!this.state.personDetected) {
-      this.state.statusText = 'Step clearly into the camera frame';
-      return;
-    }
 
     const shoulderWidth = Math.hypot(rSh.ax - lSh.ax, rSh.y - lSh.y);
     const torsoLen = Math.hypot(neckRaw.ax - pelvisRaw.ax, neckRaw.y - pelvisRaw.y);
     const anklesVisible =
-      lAn.vis > 0.45 &&
-      rAn.vis > 0.45 &&
+      visible(lms[LM.LEFT_ANKLE]) &&
+      visible(lms[LM.RIGHT_ANKLE]) &&
       lAn.y > 0.45 &&
       lAn.y < 0.99 &&
       rAn.y > 0.45 &&
       rAn.y < 0.99;
-    const hipsVisible = lHip.vis > 0.45 && rHip.vis > 0.45 && pelvisRaw.y < 0.95;
+    const hipsVisible = visible(lms[LM.LEFT_HIP]) && visible(lms[LM.RIGHT_HIP]) && pelvisRaw.y < 0.95;
     const tooCloseToLens = shoulderWidth > 0.62 || neckRaw.y < 0.04;
 
     // Auto-calibrate & gently adapt ONLY when standing upright with both feet level (never while holding a pose!)
@@ -487,18 +498,17 @@ export class PoseTracker {
         const targetScale = clamp(span / 1.42, 0.16, 0.85);
         const targetFloor = clamp(lowestAnkleY, 0.58, 0.98);
 
-        if (!this.calibration.initialized) {
+        const uprightRatio = span / torsoLen;
+        const feetLevel = Math.abs(lAn.y - rAn.y) < 0.045;
+        const standing = uprightRatio > 2.15 && uprightRatio < 3.5 && feetLevel;
+        if (!this.calibration.initialized && standing) {
           this.calibration.normPerMeter = targetScale;
           this.calibration.floorY = targetFloor;
           this.calibration.centerAx = 0;
           this.calibration.initialized = true;
           this.state.calibrated = true;
-        } else {
-          // Gently adapt ONLY when standing neutrally upright (both feet planted, not mid-pose!)
-          const uprightRatio = span / Math.max(0.08, torsoLen);
-          const feetLevel = Math.abs(lAn.y - rAn.y) < 0.045;
-          const armsDown = lWr.y > neckRaw.y && rWr.y > neckRaw.y;
-          if (uprightRatio > 2.35 && uprightRatio < 3.25 && feetLevel && armsDown) {
+        } else if (this.calibration.initialized && standing) {
+          if (lWr.y > neckRaw.y && rWr.y > neckRaw.y) {
             const adapt = 1 - Math.exp(-0.35 * dt);
             this.calibration.normPerMeter += (targetScale - this.calibration.normPerMeter) * adapt;
             this.calibration.floorY += (targetFloor - this.calibration.floorY) * adapt;
@@ -551,24 +561,24 @@ export class PoseTracker {
 
     const mapper = this.mode === 'full-body' ? mapFullBody : mapUpperBody;
 
-    // Head center: blend ears + nose shifted slightly up
-    const earMid = {
-      ax: (lEar.ax + rEar.ax) * 0.5,
-      y: (lEar.y + rEar.y) * 0.5,
-    };
-    const headRaw = {
-      ax: nose.ax * 0.55 + earMid.ax * 0.45,
-      y: nose.y * 0.5 + earMid.y * 0.5 - scale * 0.05,
-    };
-
-    rawPose.head = mapper(headRaw);
+    // Ignore occluded head landmarks and hold the last position when hidden.
+    const headPoints = [LM.NOSE, LM.LEFT_EAR, LM.RIGHT_EAR]
+      .filter((i) => visible(lms[i]))
+      .map(pt);
+    rawPose.head = this.smoothedPose.head;
+    if (headPoints.length) {
+      rawPose.head = mapper({
+        ax: headPoints.reduce((sum, p) => sum + p.ax, 0) / headPoints.length,
+        y: headPoints.reduce((sum, p) => sum + p.y, 0) / headPoints.length - scale * 0.05,
+      });
+    }
     rawPose.neck = mapper(neckRaw);
     rawPose.leftShoulder = mapper(lSh);
     rawPose.rightShoulder = mapper(rSh);
-    rawPose.leftElbow = mapper(lEl);
-    rawPose.rightElbow = mapper(rEl);
-    rawPose.leftWrist = mapper(lWr);
-    rawPose.rightWrist = mapper(rWr);
+    rawPose.leftElbow = visible(lms[LM.LEFT_ELBOW]) ? mapper(lEl) : this.smoothedPose.leftElbow;
+    rawPose.rightElbow = visible(lms[LM.RIGHT_ELBOW]) ? mapper(rEl) : this.smoothedPose.rightElbow;
+    rawPose.leftWrist = visible(lms[LM.LEFT_WRIST]) ? mapper(lWr) : this.smoothedPose.leftWrist;
+    rawPose.rightWrist = visible(lms[LM.RIGHT_WRIST]) ? mapper(rWr) : this.smoothedPose.rightWrist;
 
     if (this.mode === 'full-body') {
       rawPose.pelvis = mapper(pelvisRaw);
@@ -598,9 +608,13 @@ export class PoseTracker {
         rawPose.rightAnkle = { x: rawPose.rightHip.x + 0.04, y: 0.08 };
       }
 
-      this.state.statusText = anklesVisible
-        ? 'Full-body tracking locked!'
-        : 'Step back slightly so your legs are visible (or switch to Desk Mode)';
+      if (!anklesVisible) {
+        this.state.statusText = 'Step back so your legs are visible or switch to Desk Mode';
+      } else {
+        this.state.statusText = this.calibration.initialized
+          ? 'Full-body tracking locked!'
+          : 'Stand upright with both feet level';
+      }
     } else {
       // Upper-body Desk Mode: keep hips/legs gracefully planted under torso!
       const swayX = clamp(rawPose.neck.x * 0.65, -0.85, 0.85);
@@ -623,7 +637,7 @@ export class PoseTracker {
       rawPose.leftAnkle = { x: swayX - 0.20, y: 0.08 };
       rawPose.rightAnkle = { x: swayX + 0.20, y: 0.08 };
 
-      this.state.statusText = 'Upper-body desk tracking locked!';
+      this.state.statusText = this.calibration.initialized ? 'Upper-body desk tracking locked!' : 'Step back to show both shoulders';
     }
 
     // Adaptive velocity-aware exponential smoothing with NaN guard
